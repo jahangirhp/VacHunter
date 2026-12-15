@@ -21,6 +21,23 @@ class Pipeline:
         for priority, province in enumerate(PROVINCES):
             self.store.enqueue('discover', {'province': province, 'offset': 0, 'page_size': page_size, 'cycle': cycle}, priority, cycle)
 
+    def seed_boards(self, entries, cycle):
+        """Queue official public ATS snapshots from an explicit watchlist."""
+        checked = []
+        for entry in entries:
+            name, board = entry['name'].strip(), entry['url'].strip()
+            detected = ats(board)
+            if not name or not detected or urlsplit(board).scheme != 'https':
+                raise ValueError(f'Unsupported careers board: {board}')
+            checked.append((name, board, *detected))
+        for priority, (name, board, kind, endpoint) in enumerate(checked):
+            ident = key('watchlist-board', endpoint)
+            self.store.db.companies.update_one(
+                {'_id': ident}, {'$set': {'name': name, 'domain': 'watchlist:' + endpoint, 'website': board, 'updated_at': now()},
+                                 '$setOnInsert': {'created_at': now()}}, upsert=True)
+            self.store.enqueue('collect', {'company_id': ident, 'url': endpoint, 'ats': kind,
+                                           'cycle': cycle}, priority, cycle)
+
     async def execute(self, task):
         payload = task['payload']
         cycle = payload['cycle']
@@ -80,7 +97,7 @@ class Pipeline:
                 try:
                     expires = datetime.fromisoformat(job['valid_through'].replace('Z', '+00:00'))
                     expired = expires.replace(tzinfo=expires.tzinfo or timezone.utc) < stamp
-                except ValueError:
+                except (TypeError, ValueError):
                     pass
             self.store.db.vacancies.update_one({'company_id': company_id, 'canonical_url': normalized}, {'$set': {**job, 'company_id': company_id, 'canonical_url': normalized, 'last_seen_at': stamp, 'active': not expired}, '$addToSet': {'source_ids': source_id}, '$setOnInsert': {'_id': key(company_id, normalized), 'first_seen_at': stamp}}, upsert=True)
             self.store.db.observations.update_one({'_id': key(source_id, normalized)}, {'$set': {'source_id': source_id, 'vacancy_id': key(company_id, normalized), 'seen_at': stamp, 'present': True}}, upsert=True)
@@ -93,13 +110,16 @@ class Pipeline:
         self.store.db.sources.update_one({'_id': source_id}, {'$set': {'last_success_at': stamp, 'job_count': len(jobs), 'last_error': None, 'coverage_status': 'complete_board' if task['kind'] == 'collect' else 'partial_html'}})
         return {'jobs_observed': len(jobs), 'source_id': source_id}
 
-    async def worker(self, drain=True):
+    async def worker(self, drain=True, cycle=None):
         owner = str(uuid.uuid4())
         while True:
-            task = await asyncio.to_thread(self.store.claim, owner, self.settings.lease_seconds)
+            task = await asyncio.to_thread(self.store.claim, owner, self.settings.lease_seconds, cycle)
             if not task:
                 if drain:
-                    outstanding = self.store.db.tasks.count_documents({'status': {'$in': ['pending', 'running']}})
+                    query = {'status': {'$in': ['pending', 'running']}}
+                    if cycle is not None:
+                        query['payload.cycle'] = cycle
+                    outstanding = self.store.db.tasks.count_documents(query)
                     if not outstanding:
                         return
                 await asyncio.sleep(1)
@@ -130,5 +150,5 @@ class Pipeline:
             await asyncio.sleep(self.settings.lease_seconds / 3)
             await asyncio.to_thread(self.store.db.tasks.update_one, {'_id': ident, 'owner': owner, 'status': 'running'}, {'$set': {'lease_until': now() + timedelta(seconds=self.settings.lease_seconds)}})
 
-    async def run(self):
-        await asyncio.gather(*(self.worker() for _ in range(self.settings.concurrency)))
+    async def run(self, cycle=None):
+        await asyncio.gather(*(self.worker(cycle=cycle) for _ in range(self.settings.concurrency)))

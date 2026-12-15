@@ -7,7 +7,7 @@ from jobintel.config import Settings
 @pytest.mark.parametrize(('kind', 'payload'), [
     ('greenhouse', {'jobs': [{'id': 1, 'title': 'Engineer', 'absolute_url': 'https://company.test/job/1', 'location': {'name': 'Utrecht'}, 'content': 'Python'}]}),
     ('ashby', {'jobs': [{'id': '1', 'title': 'Engineer', 'jobUrl': 'https://company.test/job/1', 'location': 'Utrecht', 'descriptionPlain': 'Python'}]}),
-    ('recruitee', {'offers': [{'id': 1, 'title': 'Engineer', 'careers_url': 'https://company.test/job/1', 'location': 'Utrecht', 'description': 'Python'}]}),
+    ('recruitee', {'offers': [{'id': 1, 'title': 'Engineer', 'careers_url': 'https://company.test/job/1', 'location': 'Utrecht', 'description': 'Python', 'requirements': None}]}),
 ])
 async def test_adapter_contract(kind, payload):
     web = Web(Settings(request_interval=0), httpx.MockTransport(lambda r: httpx.Response(404) if r.url.path == '/robots.txt' else httpx.Response(200, json=payload)))

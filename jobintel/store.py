@@ -36,11 +36,14 @@ class Store:
             'attempts': 0, 'available_at': now(), 'created_at': now()}}, upsert=True)
         return ident
 
-    def claim(self, owner, lease_seconds):
+    def claim(self, owner, lease_seconds, cycle=None):
         stamp = now()
+        query = {'$or': [{'status': 'pending', 'available_at': {'$lte': stamp}},
+                         {'status': 'running', 'lease_until': {'$lt': stamp}}]}
+        if cycle is not None:
+            query['payload.cycle'] = cycle
         return self.db.tasks.find_one_and_update(
-            {'$or': [{'status': 'pending', 'available_at': {'$lte': stamp}},
-                     {'status': 'running', 'lease_until': {'$lt': stamp}}]},
+            query,
             {'$set': {'status': 'running', 'owner': owner, 'lease_until': stamp + timedelta(seconds=lease_seconds)},
              '$inc': {'attempts': 1}}, sort=[('priority', 1), ('created_at', 1)], return_document=ReturnDocument.AFTER)
 

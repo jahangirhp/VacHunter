@@ -4,6 +4,8 @@ from fastapi import FastAPI, Depends, Header, HTTPException, Query
 from .config import Settings, PROVINCES
 from .store import Store
 from .pipeline import Pipeline
+from .extract import CITIES
+from .shortlist import shortlist
 
 settings = Settings()
 
@@ -44,7 +46,7 @@ def vacancies(province: str | None = None, in_scope: bool = True, limit: int = Q
     if in_scope:
         query['in_scope'] = True
     if province:
-        if province not in PROVINCES:
+        if province not in CITIES:
             raise HTTPException(422, 'Unsupported province')
         query['province'] = province
     cursor = app.state.store.db.vacancies.find(query).sort([('last_seen_at', -1), ('_id', 1)]).skip(offset).limit(limit)
@@ -59,3 +61,8 @@ def status():
             'vacancies': db.vacancies.count_documents({}),
             'unresolved_locations': db.vacancies.count_documents({'location_unresolved': True}),
             'failed_tasks': [public(x) for x in db.tasks.find({'status': 'failed'}).limit(20)]}
+
+
+@app.get('/shortlist', dependencies=[Depends(authorized)])
+def ranked_vacancies(salary_floor: int = Query(6000, ge=1, le=100_000), limit: int = Query(10, ge=1, le=200)):
+    return shortlist(app.state.store, floor=salary_floor, limit=limit)

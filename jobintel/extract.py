@@ -11,6 +11,13 @@ CITIES = {
     'Gelderland': ['arnhem', 'nijmegen', 'apeldoorn', 'wageningen', 'ede', 'doetinchem', 'harderwijk'],
     'Utrecht': ['utrecht', 'amersfoort', 'zeist', 'nieuwegein', 'veenendaal', 'houten'],
     'Noord-Holland': ['amsterdam', 'haarlem', 'hilversum', 'alkmaar', 'hoofddorp', 'amstelveen', 'zaandam', 'schiphol'],
+    'Zuid-Holland': ['rotterdam', 'delft', 'the hague', 'den haag', 'leiden', 'dordrecht', 'zoetermeer'],
+    'Overijssel': ['enschede', 'hengelo', 'zwolle', 'deventer', 'almelo'],
+    'Flevoland': ['almere', 'lelystad', 'dronten', 'emmeloord'],
+    'Groningen': ['groningen', 'veendam', 'delfzijl'],
+    'Friesland': ['leeuwarden', 'drachten', 'heerenveen', 'sneek'],
+    'Drenthe': ['assen', 'emmen', 'hoogeveen', 'meppel'],
+    'Zeeland': ['middelburg', 'vlissingen', 'goes', 'terneuzen'],
 }
 SKILLS = ['python', 'java', 'javascript', 'typescript', 'react', 'next.js', 'c++', 'c#', 'golang', 'rust', 'sql', 'mongodb', 'kubernetes', 'docker', 'aws', 'azure', 'pytorch', 'tensorflow', 'machine learning', 'llm', 'nlp']
 
@@ -45,8 +52,9 @@ def ats(url):
     host = (p.hostname or '').lower()
     if host in ('boards.greenhouse.io', 'job-boards.greenhouse.io') and bits[0]:
         return 'greenhouse', f'https://boards-api.greenhouse.io/v1/boards/{bits[0]}/jobs?content=true'
-    if host == 'jobs.lever.co' and bits[0]:
-        return 'lever', f'https://api.lever.co/v0/postings/{bits[0]}?mode=json'
+    if host in ('jobs.lever.co', 'jobs.eu.lever.co') and bits[0]:
+        domain = 'api.eu.lever.co' if host == 'jobs.eu.lever.co' else 'api.lever.co'
+        return 'lever', f'https://{domain}/v0/postings/{bits[0]}?mode=json'
     if host == 'jobs.ashbyhq.com' and bits[0]:
         return 'ashby', f'https://api.ashbyhq.com/posting-api/job-board/{bits[0]}'
     if host.endswith('.recruitee.com'):
@@ -86,12 +94,30 @@ def page(html, base):
 async def collect(web, kind, url):
     data = (await web.get(url)).json()
     if kind == 'greenhouse':
-        return [{'external_id': str(j['id']), 'title': j['title'], 'url': j['absolute_url'], 'location': j.get('location', {}).get('name', ''), 'description': j.get('content', '')} for j in data['jobs']]
+        return [{'external_id': str(j['id']), 'title': j['title'], 'url': j['absolute_url'],
+                 'location': (j.get('location') or {}).get('name') or '',
+                 'description': j.get('content') or ''} for j in data['jobs']]
     if kind == 'lever':
-        # Lever returns the complete public postings array when no skip/limit is supplied.
-        return [{'external_id': j['id'], 'title': j['text'], 'url': j['hostedUrl'], 'location': ' '.join([j.get('categories', {}).get('location', ''), *j.get('categories', {}).get('allLocations', [])]), 'description': j.get('descriptionPlain', '') + ' ' + ' '.join(x.get('content', '') for x in j.get('lists', []))} for j in data]
+        # The unpaginated public API returns the complete board.
+        if not isinstance(data, list) or not all(isinstance(row, dict) for row in data):
+            raise TypeError("Invalid Lever postings response")
+        jobs = []
+        for j in data:
+            categories = j.get('categories') or {}
+            locations = [categories.get('location'), *(categories.get('allLocations') or [])]
+            jobs.append({'external_id': j['id'], 'title': j['text'], 'url': j['hostedUrl'],
+                         'location': ' '.join(x for x in locations if x),
+                         'description': ' '.join([j.get('descriptionPlain') or '',
+                                                  *(x.get('content') or '' for x in j.get('lists') or [])])})
+        return jobs
     if kind == 'ashby':
-        return [{'external_id': j['id'], 'title': j['title'], 'url': j['jobUrl'], 'location': j.get('location', '') + ' ' + json.dumps(j.get('secondaryLocations', [])), 'description': j.get('descriptionPlain', '')} for j in data['jobs'] if j.get('isListed', True)]
+        return [{'external_id': j['id'], 'title': j['title'], 'url': j['jobUrl'],
+                 'location': ' '.join(x for x in [j.get('location'), json.dumps(j.get('address') or {}),
+                                                  json.dumps(j.get('secondaryLocations') or [])] if x),
+                 'description': j.get('descriptionPlain') or ''} for j in data['jobs'] if j.get('isListed', True)]
     if kind == 'recruitee':
-        return [{'external_id': str(j['id']), 'title': j['title'], 'url': j['careers_url'], 'location': json.dumps(j.get('locations', j.get('location', ''))), 'description': j.get('description', '') + ' ' + j.get('requirements', '')} for j in data['offers']]
+        return [{'external_id': str(j['id']), 'title': j['title'], 'url': j['careers_url'],
+                 'location': json.dumps(j.get('locations') or j.get('location') or ''),
+                 'description': (j.get('description') or '') + ' ' + (j.get('requirements') or '')}
+                for j in data['offers']]
     raise ValueError(f'Unsupported ATS: {kind}')
