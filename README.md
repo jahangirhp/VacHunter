@@ -154,3 +154,17 @@ vacancy history between runs. Its output contains only selected public job
 metadata and links, not application records or résumé details. It never
 submits applications. GitHub may delay scheduled runs, and public repositories
 can have schedules disabled after 60 days without repository activity.
+
+### Weekly market data
+
+New runs also save `market.json` in the same artifact (retained for 35 days).
+It contains pseudonymous posting IDs, successful board membership, role family,
+province, seniority, language and pay-screen labels, and skills. It includes
+classified Dutch technical positions before personal ranking, language and pay
+filters. No job descriptions, candidate information, or application records
+are exported. Skills in explicit requirements sections are marked separately;
+other mentions are not treated as mandatory.
+
+For weekly reporting, dedupe IDs across the seven days and compare periods on
+the same successful boards. Do not equate distinct observed ads with new job
+openings or extrapolate the tracked boards to the Netherlands.

@@ -55,11 +55,16 @@ jobs:
           mkdir -p reports
           jobintel daily --boards config/boards.example.json --limit 6 > reports/shortlist.json
           python scripts/report_status.py reports/shortlist.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Capture the wider market panel
+        if: ${{ steps.crawl.outcome == 'success' }}
+        run: python -m jobintel.market reports/shortlist.json > reports/market.json
       - name: Save shortlist and collection status
         if: ${{ !cancelled() && steps.crawl.outcome != 'skipped' }}
         uses: actions/upload-artifact@v4
         with:
           name: vachunter-shortlist
-          path: reports/shortlist.json
-          retention-days: 14
+          path: |
+            reports/shortlist.json
+            reports/market.json
+          retention-days: 35
           if-no-files-found: error
