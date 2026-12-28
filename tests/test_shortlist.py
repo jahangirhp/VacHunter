@@ -97,3 +97,25 @@ async def test_daily_cli_runs_public_board_then_prints_shortlist(tmp_path, monke
     assert all(t['status'] == 'done' for t in report['collection']['tasks'])
     assert store.db.tasks.find_one({'_id': unrelated})['status'] == 'pending'
     assert sum('/v0/postings/example' in p for p in paths) == 1
+
+
+def test_ai_harness_priority_preserves_eligibility_and_pay_filters():
+    store = Store(mongomock.MongoClient(tz_aware=True).db)
+    body = ('Build maintainable services in Python and PostgreSQL for our engineering team. '
+            'The core responsibilities include implementation and supporting internal users. ')
+    def insert(n, title, detail='', **attrs):
+        values = {'_id': str(n), 'title': title, 'location': 'Eindhoven',
+                  'description': body + detail, 'active': True,
+                  'canonical_url': f'https://example.com/{n}', 'last_seen_at': now()}
+        store.db.vacancies.insert_one({**values, **attrs})
+    pay = 'Fluent English required. Gross salary €7,000 per month.'
+    insert(1, 'Senior Software Engineer', pay)
+    insert(2, 'Senior Agent Harness Engineer', pay + ' Build a sandbox for coding agents.')
+    insert(3, 'Senior Software Engineer', pay + ' Design automotive wiring harnesses.')
+    insert(4, 'Senior AI Harness Engineer', 'Fluent Dutch required. Gross salary €9,000 per month.')
+    insert(5, 'Senior AI Harness Engineer', 'Fluent English required. Gross salary €6,000 per month.')
+    insert(6, 'Senior AI Harness Engineer', pay, location='Berlin')
+    rows = shortlist(store)['verified_above_floor']
+    assert [r['apply_url'] for r in rows] == ['https://example.com/2', 'https://example.com/1', 'https://example.com/3']
+    assert 'AI harness engineering' in rows[0]['stack_matches']
+    assert all('AI harness engineering' not in r['stack_matches'] for r in rows[1:])

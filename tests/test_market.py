@@ -46,3 +46,34 @@ def test_weekly_dedupes_daily_repeats_and_compares_only_common_boards():
     assert result['comparison']['prior']['distinct_ads'] == result['comparison']['current']['distinct_ads'] == 1
     del snaps[monday]
     assert weekly(snaps, monday)['comparison'] is None
+
+
+def test_ai_harness_skill_is_specific_and_separates_requirements_from_mentions():
+    req, other = skill_evidence(posting_text(
+        '<h2>Requirements</h2><li>Design LLM evaluation harnesses.</li>'
+        '<li>Automotive wiring harness engineering.</li>'
+        '<h2>Preferred qualifications</h2><li>React</li>'))
+    assert 'AI harness engineering' in req
+    assert 'AI harness engineering' not in other
+    req, other = skill_evidence('Requirements\nPython\nResponsibilities\nBuild sandboxed coding agents.')
+    assert 'AI harness engineering' in other and 'AI harness engineering' not in req
+    req, other = skill_evidence('Requirements\nDesign wiring harnesses and test fixtures.\nExperience with LLMs.')
+    assert 'AI harness engineering' not in req + other
+
+
+def test_ai_harness_title_is_in_market_without_inventing_requirement():
+    store = Store(mongomock.MongoClient().db)
+    store.db.sources.insert_one({'_id': 'a', 'url': 'board-a'})
+    store.db.vacancies.insert_one({
+        'title': 'Agent Harness Engineer', 'province': ['Limburg'], 'active': True,
+        'description': 'Build engineering tools and infrastructure.', 'source_ids': ['a'],
+        'canonical_url': 'https://example.com/nl',
+    })
+    report = {'collection': {'cycle': 'boards-2026-12-28', 'tasks': [
+        {'board': 'board-a', 'status': 'done'}]}}
+    result = snapshot(store, report)
+    assert result['skill_taxonomy_version'] == 2 and result['version'] == 1
+    row, = result['positions']
+    assert row['family'] == 'AI / ML'
+    assert 'AI harness engineering' in row['other_skill_mentions']
+    assert 'AI harness engineering' not in row['required_skills']

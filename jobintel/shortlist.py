@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 from bs4 import BeautifulSoup
 from .config import PROVINCES
 from .extract import classify
+from .harness import SKILL as HARNESS_SKILL, has_ai_harness, is_harness_title
 
 MONEY = r'(?:\d{1,3}(?:[., ]\d{3})+|\d+(?:[.,]\d+)?\s*[kK]|\d{4,6})(?![\d.,])'
 RANGE = re.compile(rf'(?:€|EUR\s*)\s*(?P<low>{MONEY})(?:\s*(?:-|–|—|to|tot)\s*(?:€|EUR\s*)?\s*(?P<high>{MONEY}))?', re.I)
@@ -98,7 +99,7 @@ def shortlist(store, floor=6000, limit=10, max_unknown=2, fresh_days=7):
         url = urlsplit(job['canonical_url'])
         if url.scheme != 'https' or not url.hostname or url.username or url.password:
             continue
-        if not ROLE.search(job['title']):
+        if not ROLE.search(job['title']) and not is_harness_title(job['title']):
             continue
         current = classify(job)
         if current['seniority'] in ('intern', 'junior') or not current['relevant']:
@@ -125,10 +126,15 @@ def shortlist(store, floor=6000, limit=10, max_unknown=2, fresh_days=7):
         if pay['status'] == 'at_or_below':
             continue
         skills = [name for name, pattern in STACK.items() if re.search(pattern, job['title'] + ' ' + text, re.I)]
+        harness_match = has_ai_harness(job['title']) or has_ai_harness(text)
+        if harness_match:
+            skills.append(HARNESS_SKILL)
         if len(skills) < 2:
             continue
         geo = max((6 - PROVINCES.index(p) for p in provinces if p in PROVINCES), default=0)
         score = 4 * len(skills) + geo + (8 if current['seniority'] in ('senior','staff','lead') else 0)
+        if harness_match:
+            score += 8  # Additional priority within existing eligibility/pay buckets.
         score += {'confirmed_above': 15, 'possibly_above': 5, 'unknown': 0}[pay['status']]
         if lang != 'english_listing_dutch_unstated':
             score += 4

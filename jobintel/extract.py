@@ -3,6 +3,7 @@ import re
 from urllib.parse import urljoin, urlsplit, urlunsplit, parse_qsl, urlencode
 from bs4 import BeautifulSoup
 from langdetect import detect, DetectorFactory, LangDetectException
+from .harness import SKILL as HARNESS_SKILL, has_ai_harness, is_harness_title
 
 DetectorFactory.seed = 0
 CITIES = {
@@ -39,8 +40,11 @@ def classify(job):
     except LangDetectException:
         language = 'unknown'
     skills = [s for s in SKILLS if re.search(r'(?<!\w)' + re.escape(s) + r'(?!\w)', text)]
+    if has_ai_harness(title) or has_ai_harness(description):
+        skills.append(HARNESS_SKILL.lower())
     seniority = next((label for pattern, label in [(r'\b(intern|internship|trainee)\b', 'intern'), (r'\b(junior|graduate|entry.level)\b', 'junior'), (r'\b(principal|staff)\b', 'staff'), (r'\b(lead|head|manager|director)\b', 'lead'), (r'\b(senior|sr)\b', 'senior')] if re.search(pattern, title)), 'unspecified')
     relevant = bool(re.search(r'\b(software|developer|programmer|machine learning|artificial intelligence|data scien(?:ce|tist)|ml engineer|ai engineer|devops|platform engineer|backend|frontend|full.?stack|data engineer|cloud engineer|site reliability|embedded|firmware|qa engineer|test automation)\b', title))
+    relevant = relevant or is_harness_title(title)
     return {**job, 'province': provinces, 'language': language, 'skills': skills, 'seniority': seniority,
             'relevant': relevant, 'in_scope': bool(provinces) and language == 'en' and relevant,
             'classification_version': 1, 'location_unresolved': not bool(provinces)}

@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 from bs4 import BeautifulSoup
 from .config import Settings
+from .harness import SKILL as HARNESS_SKILL, has_ai_harness, is_harness_title
 from .shortlist import language_requirement, salary
 from .store import Store, key
 
@@ -52,6 +53,8 @@ def skill_evidence(text):
         elif OTHER.fullmatch(line) or raw.startswith('# '):
             in_requirements = False
         found = {name for name, rx in SKILLS.items() if re.search(rx, line, re.I)}
+        if has_ai_harness(line):
+            found.add(HARNESS_SKILL)
         mentioned.update(found)
         if in_requirements and not OPTIONAL.search(line):
             required.update(found)
@@ -77,13 +80,17 @@ def snapshot(store, shortlist_report):
         if not provinces and not NL.search(str(job.get('location') or '')):
             continue
         family = next((name for name, rx in FAMILIES if re.search(rx, job['title'], re.I)), None)
-        if not family and not job.get('relevant'):
+        if is_harness_title(job['title']) and has_ai_harness(job['title']):
+            family = 'AI / ML'
+        if not family and not job.get('relevant') and not is_harness_title(job['title']):
             continue
         boards = sorted({sources.get(x) for x in job.get('source_ids', [])} & okay)
         if not boards:
             continue
         text = posting_text(job.get('description'))
         req, other = skill_evidence(text)
+        if has_ai_harness(job['title']) and HARNESS_SKILL not in req:
+            other = sorted(set(other) | {HARNESS_SKILL})
         result.append({
             'id': key(job['canonical_url']), 'boards': boards,
             'family': family or 'Other software / ICT', 'provinces': provinces,
@@ -92,7 +99,7 @@ def snapshot(store, shortlist_report):
             'salary_screen': salary(text)['status'],
             'required_skills': req, 'other_skill_mentions': other,
         })
-    return {'version': 1, 'cycle': collection['cycle'], 'boards': collection['tasks'],
+    return {'version': 1, 'skill_taxonomy_version': 2, 'cycle': collection['cycle'], 'boards': collection['tasks'],
             'positions': sorted(result, key=lambda row: (row['id'], row['boards']))}
 
 def main():
